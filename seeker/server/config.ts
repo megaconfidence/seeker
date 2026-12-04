@@ -32,7 +32,7 @@ function fileMode(): number {
 }
 
 export const config = {
-  version: '0.2.0',
+  version: '0.3.0',
   // Short commit id baked into published images; empty in development.
   commit: env('SEEKER_COMMIT').slice(0, 7),
   port: num('SEEKER_PORT', 7335),
