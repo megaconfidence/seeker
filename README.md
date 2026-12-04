@@ -33,8 +33,8 @@ library, ready for Jellyfin or any other player. An AI assistant can do all of t
   Press ⌘K (Ctrl K) on any page for the same thing, or browse artists, albums and songs. Albums come from Deezer, and
   from MusicBrainz when Deezer doesn't have them.
 - **Good copies.** Complete album folders from one user, in your preferred format (FLAC, then MP3 320 by default),
-  from users with free slots first. If a user stalls or a file fails, Seeker switches to another copy, and keeps the
-  album in one quality.
+  from users with free slots first. If a user stalls or a file fails, Seeker switches to another copy (or you can press
+  **Try another source** on Downloads at any time), and keeps the album in one quality.
 - **Checked files.** Every file must be the right length and play all the way through, and FLACs made from MP3s are
   thrown away. AcoustID fingerprinting is optional.
 - **Tagged and filed.** Fresh tags with titles, track numbers, cover art and MusicBrainz IDs, saved as
@@ -45,6 +45,8 @@ library, ready for Jellyfin or any other player. An AI assistant can do all of t
   preview songs you don't own. Find a better copy of an album, fix badly tagged albums, or delete them.
 - **Import.** Add music you already have: Seeker matches each folder to an album, tags it and files it.
 - **Shares back.** When slskd shares your music folder, new music is shared on Soulseek automatically.
+- **Optional authentication.** Runs unauthenticated by default, or protect it with a password, OpenID Connect
+  (Authentik, Authelia, Pocket ID, Keycloak), or a reverse-proxy header.
 - **MCP server.** Everything in the app can be done and read by an AI assistant.
 
 ## Screenshots
@@ -59,12 +61,12 @@ Every download lists its files, each file's place in the user's queue, and what 
 
 Your library, with the player:
 
-![The library page with four albums and the player bar at the bottom](docs/screenshots/library.jpg)
+![The library page with three albums and the player bar at the bottom](docs/screenshots/library.jpg)
 
 On a phone, in dark mode:
 
 <p>
-  <img src="docs/screenshots/phone-album.jpg" width="260" alt="An album in the library on a phone, with its first track playing">
+  <img src="docs/screenshots/phone-album.jpg" width="260" alt="An album in the library on a phone, with its first track playing and the bottom navigation bar">
   <img src="docs/screenshots/phone-player.jpg" width="260" alt="The full-screen player on a phone">
 </p>
 
@@ -202,7 +204,8 @@ Everything else is in **Settings** in the app:
 1. Seeker looks the album or song up in the catalog to get the exact tracklist.
 2. It searches Soulseek through slskd and scores every user's folder: how many tracks it has, the format, and how busy
    the user is.
-3. It downloads the best folder. If a user stalls or a file fails, it moves to the next best copy.
+3. It downloads the best folder. If a user stalls or a file fails—or if you press **Try another source** in
+   Downloads—it moves to the next best copy.
 4. Each file is checked, tagged with details from the catalog and MusicBrainz, and moved into your library.
 5. Jellyfin rescans its library if you set it up. Once no new music has arrived for a while and nothing is
    downloading, Seeker asks slskd to rescan its shares, once for the whole batch.
