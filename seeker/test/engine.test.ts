@@ -984,6 +984,80 @@ test(
   },
 )
 
+test('album: switching source manually drops the current peer and finishes from another', { timeout: 30_000 }, async () => {
+  const tracks: Track[] = [
+    { title: 'Stuck Lane', track: 1, duration: 16, fixture: s16 },
+    { title: 'Next Exit', track: 2, duration: 17, fixture: s17 },
+    { title: 'Open Road', track: 3, duration: 18, fixture: s18 },
+  ]
+  metadata.addAlbum(deezerAlbum(1022, { id: 522, name: 'Detour Band' }, 'Bypass', 2023, tracks))
+  slskd.addPeer({
+    username: 'slowpoke',
+    freeSlot: true,
+    uploadSpeed: 9_000_000,
+    files: folderOf('@@slowpoke\\Music\\Detour Band\\Detour Band - Bypass (2023)', tracks, { behaviour: () => 'stall' }),
+  })
+  slskd.addPeer({
+    username: 'fallback',
+    freeSlot: false,
+    queueLength: 1,
+    uploadSpeed: 1_000_000,
+    files: folderOf('@@fallback\\Music\\Detour Band\\Bypass (2023)', tracks),
+  })
+
+  const job = await engine.queueAlbum(1022, 'ui')
+  // Wait until slowpoke's files are queued, well before ALBUM_STALL_MS (3 s).
+  await waitFor(
+    'slowpoke’s transfers to be queued',
+    () => {
+      const files = store.jobFiles(job.id)
+      return (
+        store.getJob(job.id)?.status === 'downloading' &&
+        files.length === 3 &&
+        files.every((file) => file.username === 'slowpoke' && file.state === 'queued')
+      )
+    },
+    15_000,
+    () => dump(job.id),
+  )
+
+  const switched = await engine.switchSource(job.id)
+  assert.equal(switched.switched, true, switched.message)
+
+  const row = await finished(job.id)
+  assert.equal(row.status, 'completed', dump(job.id))
+
+  const files = store.jobFiles(job.id)
+  const slowpoke = files.filter((file) => file.username === 'slowpoke')
+  const fallback = files.filter((file) => file.username === 'fallback').sort(byTrack)
+  assert.deepEqual(
+    slowpoke.map((file) => [file.state, file.error]),
+    Array(3).fill(['cancelled', 'switched to another source']),
+    dump(job.id),
+  )
+  assert.deepEqual(
+    fallback.map((file) => [file.track_index, file.state]),
+    [
+      [0, 'imported'],
+      [1, 'imported'],
+      [2, 'imported'],
+    ],
+    dump(job.id),
+  )
+
+  const cancelled = slskd.cancelledWhileActive(job.id)
+  assert.deepEqual(cancelled.map((call) => call.id).sort(), slowpoke.map((file) => file.transfer_id).sort())
+  assert.ok(logOf(job.id).some((message) => message === 'Skipping slowpoke; trying another source'), dump(job.id))
+  assert.deepEqual(await listFiles(path.join(dirs.music, 'Detour Band', 'Bypass (2023)')), [
+    '01 - Stuck Lane.flac',
+    '02 - Next Exit.flac',
+    '03 - Open Road.flac',
+  ])
+
+  const afterDone = await engine.switchSource(job.id)
+  assert.equal(afterDone.switched, false)
+})
+
 test('offline: every request stayed local and carried the slskd API key', async () => {
   assert.deepEqual(blocked, [])
   assert.deepEqual(

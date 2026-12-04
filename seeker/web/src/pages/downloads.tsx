@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ArrowDownToLine, ChevronDown, RotateCw, Search, Trash2, X } from 'lucide-react'
+import { ArrowDownToLine, ChevronDown, RotateCw, Search, SkipForward, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { Job, JobDetail, JobFile } from '../../../shared/types.ts'
@@ -13,6 +13,7 @@ import { coverAt } from '../lib/covers.ts'
 import { jobLink, jobPercent, useJobAction } from '../lib/downloads.ts'
 import { bytes, relativeTime, speed } from '../lib/format.ts'
 import { isActive, useJobs } from '../lib/live.ts'
+import { useToast } from '../lib/toast.tsx'
 
 export const KIND: Record<Job['kind'], string> = { album: 'Album', track: 'Song', files: 'Files', import: 'Import' }
 
@@ -131,8 +132,20 @@ function JobDetailPanel({ job }: { job: Job }) {
 export function JobRow({ job, defaultOpen = false }: { job: Job; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
   const action = useJobAction()
+  const client = useQueryClient()
+  const toast = useToast()
+  const switchSource = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; switched: boolean; message: string }>(`/jobs/${job.id}/switch-source`),
+    onSuccess: () => {
+      toast('Trying another source')
+      void client.invalidateQueries({ queryKey: ['jobs'] })
+      void client.invalidateQueries({ queryKey: ['job', job.id] })
+    },
+    onError: (error) => toast(error.message, 'error'),
+  })
   const ref = useRef<HTMLDivElement>(null)
   const active = isActive(job)
+  const canSwitch = job.status === 'downloading' && (job.kind === 'album' || job.kind === 'track')
   const link = jobLink(job)
 
   useEffect(() => {
@@ -170,6 +183,11 @@ export function JobRow({ job, defaultOpen = false }: { job: Job; defaultOpen?: b
           {active && <Progress value={jobPercent(job)} className="mt-2" tone="accent" />}
         </div>
         <div className="flex shrink-0 items-center">
+          {canSwitch && (
+            <IconButton label="Try another source" disabled={switchSource.isPending} onClick={() => switchSource.mutate()}>
+              <SkipForward className="size-4" />
+            </IconButton>
+          )}
           {active && (
             <IconButton label="Cancel" onClick={() => action.mutate({ id: job.id, action: 'cancel' })}>
               <X className="size-4" />

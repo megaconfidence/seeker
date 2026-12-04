@@ -18,6 +18,7 @@ import {
   queueTrack,
   removeJob,
   retryJob,
+  switchSource,
 } from './jobs/engine.ts'
 import { getJob, listJobs, toDetail } from './jobs/store.ts'
 import { identifyImportFolder, identifyLibraryAlbum, importFolder, listImportFolders, rematchLibraryAlbum } from './library/importer.ts'
@@ -547,6 +548,22 @@ function buildServer(): McpServer {
         retryJob(job_id)
         const row = getJob(job_id)
         return row ? ok(compactJob(toDetail(row))) : fail('No download with that id')
+      }),
+  )
+
+  server.registerTool(
+    'switch_download_source',
+    {
+      title: 'Try another source',
+      description: 'Drop the current Soulseek user(s) for an active album or track download and switch to the next best copy.',
+      inputSchema: { job_id: z.string() },
+    },
+    async ({ job_id }) =>
+      guard(async () => {
+        const result = await switchSource(job_id)
+        if (!result.switched) return fail(result.message)
+        const row = getJob(job_id)
+        return row ? ok(compactJob(toDetail(row)), result.message) : fail('No download with that id')
       }),
   )
 

@@ -118,6 +118,7 @@ interface ReplaceTask {
 }
 
 const replaceTasks: ReplaceTask[] = []
+const switchingJobs = new Set<string>()
 let activeTaskJob: string | null = null
 let searchLoopRunning = false
 
@@ -126,7 +127,7 @@ export function kick() {
 }
 
 function jobHasWork(jobId: string): boolean {
-  return activeTaskJob === jobId || replaceTasks.some((task) => task.jobId === jobId)
+  return activeTaskJob === jobId || switchingJobs.has(jobId) || replaceTasks.some((task) => task.jobId === jobId)
 }
 
 async function runSearchLoop() {
@@ -1221,6 +1222,51 @@ async function restartFilesJob(job: JobRow) {
   }
   if (started) enterDownloading(job.id)
   else await toWanted(job.id, 'Could not start the download again')
+}
+
+export async function switchSource(jobId: string): Promise<{ switched: boolean; message: string }> {
+  const job = store.getJob(jobId)
+  if (!job) return { switched: false, message: 'Download not found.' }
+  if (job.kind === 'files' || job.kind === 'import') {
+    return { switched: false, message: 'Manual file downloads and imports don’t have alternate sources.' }
+  }
+  if (job.status !== 'downloading') {
+    return { switched: false, message: 'This download isn’t currently downloading.' }
+  }
+  if (switchingJobs.has(jobId)) {
+    return { switched: false, message: 'Already switching sources.' }
+  }
+  const pending = store.jobFiles(jobId).filter(isPending)
+  if (pending.length === 0) {
+    return { switched: false, message: 'No active transfers to switch.' }
+  }
+  switchingJobs.add(jobId)
+  try {
+    const runtime = rt(jobId)
+    const peer = { freeSlot: false, speed: 0, queue: 0 }
+    for (const row of pending) {
+      const candidate = toCandidate(row.username, { filename: row.filename, size: row.size }, peer)
+      const folder = candidate ? groupFolders([candidate])[0] : undefined
+      if (folder) runtime.triedFolders.add(folder.key)
+      await failRow(job, row, 'switched to another source', 'cancelled')
+    }
+    if (!stillActive(jobId)) {
+      return { switched: false, message: 'This download isn’t currently downloading.' }
+    }
+    const users = [...new Set(pending.map((row) => row.username))].join(', ')
+    store.logJob(jobId, 'info', `Skipping ${users}; trying another source`)
+    const trackIndexes = [...new Set(pending.map((row) => row.track_index).filter((index): index is number => index !== null))]
+    runtime.lastProgressAt = Date.now()
+    store.setPhase(jobId, 'Finding another source')
+    scheduleReplacement(jobId, trackIndexes)
+  } finally {
+    switchingJobs.delete(jobId)
+  }
+  if (jobHasWork(jobId)) {
+    return { switched: true, message: 'Trying another source.' }
+  }
+  finishDownloading(jobId)
+  return { switched: true, message: 'No more attempts left for these tracks; finishing up.' }
 }
 
 export async function cancelJob(jobId: string) {

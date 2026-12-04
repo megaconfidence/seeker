@@ -109,6 +109,7 @@ test('every web-app feature has an MCP tool', async () => {
     'search_music',
     'search_musicbrainz',
     'search_soulseek',
+    'switch_download_source',
     'test_acoustid',
     'test_jellyfin',
     'unwatch_artist',
@@ -275,6 +276,8 @@ test('download progress: percent, speed and time left, per job and per file, and
   assert.ok(Date.now() - started < 2000, 'returns as soon as the download has finished')
 
   assert.equal((await call('wait_for_download', { job_id: 'missing' })).isError, true)
+  assert.equal((await call('switch_download_source', { job_id: 'missing' })).isError, true)
+  assert.equal((await call('switch_download_source', { job_id: job.id })).isError, true)
 })
 
 test('finding music that isn’t in the catalog explains itself', async () => {

@@ -48,6 +48,7 @@ import {
   queueTrack,
   removeJob,
   retryJob,
+  switchSource,
 } from './jobs/engine.ts'
 import { getJob, listJobs, toDetail } from './jobs/store.ts'
 import { identifyImportFolder, identifyLibraryAlbum, importFolder, listImportFolders, rematchLibraryAlbum } from './library/importer.ts'
@@ -282,6 +283,11 @@ export function apiRoutes() {
   api.post('/jobs/:id/retry', (c) => {
     retryJob(c.req.param('id'))
     return c.json({ ok: true })
+  })
+  api.post('/jobs/:id/switch-source', async (c) => {
+    const result = await switchSource(c.req.param('id'))
+    if (!result.switched) throw new HttpError(400, result.message)
+    return c.json({ ok: true, ...result })
   })
   api.delete('/jobs/:id', async (c) => {
     await removeJob(c.req.param('id'))
