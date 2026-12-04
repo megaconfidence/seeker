@@ -99,6 +99,7 @@ function SectionNav() {
 
 interface Info {
   commit: string | null
+  authEnabled: boolean
   musicDir: string
   downloadsDir: string
   importDir: string
@@ -241,7 +242,7 @@ function TextSetting({ value, onSave, placeholder, type = 'text', mono }: { valu
   )
 }
 
-function TokensCard() {
+function TokensCard({ authEnabled }: { authEnabled: boolean }) {
   const client = useQueryClient()
   const toast = useToast()
   const [name, setName] = useState('')
@@ -275,9 +276,17 @@ function TokensCard() {
     toast('Copied')
   }
   const shownToken = created ?? '<token>'
-  const snippet = `claude mcp add --transport http seeker ${origin}/mcp --header "Authorization: Bearer ${shownToken}"`
+  const snippet = authEnabled
+    ? `claude mcp add --transport http seeker ${origin}/mcp --header "Authorization: Bearer ${shownToken}"`
+    : `claude mcp add --transport http seeker ${origin}/mcp`
   const config = JSON.stringify(
-    { mcpServers: { seeker: { type: 'http', url: `${origin}/mcp`, headers: { Authorization: `Bearer ${shownToken}` } } } },
+    {
+      mcpServers: {
+        seeker: authEnabled
+          ? { type: 'http', url: `${origin}/mcp`, headers: { Authorization: `Bearer ${shownToken}` } }
+          : { type: 'http', url: `${origin}/mcp` },
+      },
+    },
     null,
     2,
   )
@@ -286,48 +295,58 @@ function TokensCard() {
     <Card
       id="mcp"
       title="MCP"
-      description="Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. Each app gets its own token."
+      description={
+        authEnabled
+          ? 'Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. Each app gets its own token.'
+          : 'Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. No token is needed while SEEKER_PASSWORD isn’t set.'
+      }
     >
-      <div className="py-4">
-        <div className="flex gap-2">
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Token name, e.g. Claude or laptop" className="max-w-xs" />
-          <Button variant="secondary" icon={<KeyRound className="size-3.5" />} loading={create.isPending} onClick={() => create.mutate()}>
-            Create token
-          </Button>
-        </div>
-        {created && (
-          <div className="mt-3 rounded-md border border-warn/40 bg-warn/8 p-3">
-            <p className="text-12.5">Copy this token now. It won’t be shown again.</p>
-            <div className="mt-2 flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded bg-raised px-2 py-1.5 font-mono text-12">{created}</code>
-              <IconButton label="Copy token" onClick={() => copy(created)}>
-                <Copy className="size-4" />
-              </IconButton>
+      {(authEnabled || (tokens.data && tokens.data.length > 0)) && (
+        <div className="py-4">
+          {authEnabled ? (
+            <div className="flex gap-2">
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Token name, e.g. Claude or laptop" className="max-w-xs" />
+              <Button variant="secondary" icon={<KeyRound className="size-3.5" />} loading={create.isPending} onClick={() => create.mutate()}>
+                Create token
+              </Button>
             </div>
-          </div>
-        )}
-        {tokens.data && tokens.data.length > 0 && (
-          <div className="mt-4 flex flex-col divide-y divide-line rounded-md border border-line">
-            {tokens.data.map((token) => (
-              <div key={token.id} className="flex items-center gap-3 px-3 py-2 text-13">
-                <span className="font-medium">{token.name}</span>
-                <code className="font-mono text-11.5 text-subtle">{token.prefix}…</code>
-                <span className="ml-auto text-12 text-muted">
-                  {token.lastUsedAt ? `Used ${relativeTime(token.lastUsedAt)}` : `Created ${relativeTime(token.createdAt)}`}
-                </span>
-                <IconButton label="Revoke" size="sm" onClick={() => void askRevoke(token)}>
-                  <Trash2 className="size-3.5" />
+          ) : (
+            <p className="text-12.5 text-muted">Existing tokens (only checked when SEEKER_PASSWORD is set):</p>
+          )}
+          {created && (
+            <div className="mt-3 rounded-md border border-warn/40 bg-warn/8 p-3">
+              <p className="text-12.5">Copy this token now. It won’t be shown again.</p>
+              <div className="mt-2 flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded bg-raised px-2 py-1.5 font-mono text-12">{created}</code>
+                <IconButton label="Copy token" onClick={() => copy(created)}>
+                  <Copy className="size-4" />
                 </IconButton>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+          {tokens.data && tokens.data.length > 0 && (
+            <div className="mt-4 flex flex-col divide-y divide-line rounded-md border border-line">
+              {tokens.data.map((token) => (
+                <div key={token.id} className="flex items-center gap-3 px-3 py-2 text-13">
+                  <span className="font-medium">{token.name}</span>
+                  <code className="font-mono text-11.5 text-subtle">{token.prefix}…</code>
+                  <span className="ml-auto text-12 text-muted">
+                    {token.lastUsedAt ? `Used ${relativeTime(token.lastUsedAt)}` : `Created ${relativeTime(token.createdAt)}`}
+                  </span>
+                  <IconButton label="Revoke" size="sm" onClick={() => void askRevoke(token)}>
+                    <Trash2 className="size-3.5" />
+                  </IconButton>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="py-4 text-12.5 text-muted">
         <p className="mb-2 font-medium text-fg">Connect an MCP client</p>
         <p>
-          MCP endpoint: <code className="font-mono text-fg">{origin}/mcp</code> (streamable HTTP) with the token as a Bearer header. For Claude
-          Code:
+          MCP endpoint: <code className="font-mono text-fg">{origin}/mcp</code> (streamable HTTP)
+          {authEnabled ? ' with the token as a Bearer header' : ''}. For Claude Code:
         </p>
         <div className="mt-2 flex items-center gap-2">
           <code className="min-w-0 flex-1 overflow-x-auto rounded bg-raised px-2 py-1.5 font-mono text-11.5 whitespace-nowrap">{snippet}</code>
@@ -366,7 +385,7 @@ export function SettingsPage() {
   })
   const logout = useMutation({
     mutationFn: () => api.post('/auth/logout'),
-    onSuccess: () => client.setQueryData(['me'], { loggedIn: false }),
+    onSuccess: () => client.setQueryData(['me'], { loggedIn: false, authEnabled: true }),
   })
   const reconnect = useMutation({
     mutationFn: () => api.post('/slskd/connect'),
@@ -398,6 +417,8 @@ export function SettingsPage() {
   const slskdWeb = info.data?.slskdUrl.replace('://slskd:', `://${window.location.hostname}:`)
   const budget = info.data?.searchBudget
   const sharing = slskd?.sharedFiles
+  const authEnabled = info.data?.authEnabled ?? client.getQueryData<{ authEnabled?: boolean }>(['me'])?.authEnabled ?? false
+  const versionLabel = info.data ? `Seeker ${info.data.version}${info.data.commit ? ` · build ${info.data.commit}` : ''}` : undefined
 
   return (
     <div className="grid max-w-250 animate-content-in gap-10 lg:grid-cols-[minmax(0,1fr)_10.5rem]">
@@ -602,28 +623,40 @@ export function SettingsPage() {
           </Field>
         </Card>
 
-        <TokensCard />
+        <TokensCard authEnabled={authEnabled} />
 
         <Card id="account" title="Account">
-          <Field label="Password" hint="Set with the SEEKER_PASSWORD environment variable. Restart Seeker after changing it.">
-            <span />
-          </Field>
           <Field
-            label="Sign out"
-            hint={info.data ? `Seeker ${info.data.version}${info.data.commit ? ` · build ${info.data.commit}` : ''}` : undefined}
+            label="Password"
+            hint={
+              authEnabled
+                ? 'Set with the SEEKER_PASSWORD environment variable. Restart Seeker after changing it.'
+                : 'Off. Set SEEKER_PASSWORD and restart Seeker to require a password for the web app and tokens for MCP.'
+            }
           >
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<LogOut className="size-3.5" />}
-              onClick={() => {
-                logout.mutate()
-                toast('Signed out')
-              }}
-            >
-              Sign out
-            </Button>
+            {info.data && <Badge tone={authEnabled ? 'ok' : 'default'}>{authEnabled ? 'Set' : 'Off'}</Badge>}
           </Field>
+          {authEnabled ? (
+            <Field label="Sign out" hint={versionLabel}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<LogOut className="size-3.5" />}
+                onClick={() => {
+                  logout.mutate()
+                  toast('Signed out')
+                }}
+              >
+                Sign out
+              </Button>
+            </Field>
+          ) : (
+            versionLabel && (
+              <Field label="Version" hint={versionLabel}>
+                <span />
+              </Field>
+            )
+          )}
         </Card>
       </div>
       <SectionNav />

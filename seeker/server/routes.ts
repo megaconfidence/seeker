@@ -4,6 +4,7 @@ import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import type { ServerEvent, Settings } from '../shared/types.ts'
 import {
+  authEnabled,
   checkPassword,
   clearLoginFailures,
   createSession,
@@ -113,6 +114,7 @@ export function apiRoutes() {
   })
 
   api.post('/auth/login', async (c) => {
+    if (!authEnabled()) return c.json({ ok: true })
     const ip = clientIp(c)
     const wait = loginBlockedFor(ip)
     if (wait) return c.json({ error: `Too many attempts. Try again in ${wait} s.` }, 429)
@@ -131,7 +133,7 @@ export function apiRoutes() {
     return c.json({ ok: true })
   })
 
-  api.get('/auth/me', (c) => c.json({ loggedIn: hasSession(c) }))
+  api.get('/auth/me', (c) => c.json({ loggedIn: !authEnabled() || hasSession(c), authEnabled: authEnabled() }))
 
   api.use('*', requireSession)
 
@@ -147,6 +149,7 @@ export function apiRoutes() {
     c.json({
       version: config.version,
       commit: config.commit || null,
+      authEnabled: authEnabled(),
       musicDir: config.musicDir,
       downloadsDir: config.downloadsDir,
       importDir: config.importDir,

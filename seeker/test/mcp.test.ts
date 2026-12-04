@@ -133,6 +133,7 @@ test('status, library and import folders', async () => {
   logger('test').warn('Something went wrong for the test')
   const status = await call('get_status')
   assert.equal(status.isError, false)
+  assert.equal(status.data.authEnabled, false)
   assert.equal(status.data.library.albums, 0)
   assert.equal(typeof status.data.searchBudget.limit, 'number')
   assert.equal(status.data.folders.import, dirs.import)

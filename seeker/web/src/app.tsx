@@ -22,11 +22,15 @@ import { WishlistPage } from './pages/wishlist.tsx'
 
 export function App() {
   const client = useQueryClient()
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<{ loggedIn: boolean }>('/auth/me'), staleTime: Infinity })
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: () => api.get<{ loggedIn: boolean; authEnabled: boolean }>('/auth/me'),
+    staleTime: Infinity,
+  })
   const loggedIn = me.data?.loggedIn === true
 
   useEffect(() => {
-    const onUnauthorized = () => client.setQueryData(['me'], { loggedIn: false })
+    const onUnauthorized = () => client.setQueryData(['me'], { loggedIn: false, authEnabled: true })
     window.addEventListener('seeker:unauthorized', onUnauthorized)
     return () => window.removeEventListener('seeker:unauthorized', onUnauthorized)
   }, [client])
@@ -39,7 +43,7 @@ export function App() {
       <LoginPage
         onLoggedIn={() => {
           client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
-          client.setQueryData(['me'], { loggedIn: true })
+          client.setQueryData(['me'], { loggedIn: true, authEnabled: true })
         }}
       />
     )

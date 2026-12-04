@@ -120,7 +120,6 @@ docker compose up -d
 docker run -d --name seeker --restart unless-stopped \
   -e PUID=1000 -e PGID=1000 \
   -p 7335:7335 \
-  -e SEEKER_PASSWORD=choose-a-password \
   -e SLSKD_URL=http://192.168.1.10:5030 \
   -e SLSKD_API_KEY=your-slskd-api-key \
   -v /path/to/seeker-data:/data \
@@ -132,8 +131,8 @@ docker run -d --name seeker --restart unless-stopped \
 
 Either way, set `PUID` and `PGID` to the user and group slskd runs as, so Seeker can move finished downloads out of
 slskd's folder, and make sure that user can write to your music, downloads and import folders. Then open
-`http://<your-server>:7335` and sign in with `SEEKER_PASSWORD`. Every setting is listed under
-[Configuration](#configuration).
+`http://<your-server>:7335`. Seeker runs without authentication unless you set `SEEKER_PASSWORD`. Every setting is
+listed under [Configuration](#configuration).
 
 **Rootless Docker.** Users in the container are other users on the host: container user 1000 is a subordinate id such
 as 100999 (see `/etc/subuid`), so Seeker's data folder belongs to that id and managing its files on the host needs
@@ -147,7 +146,7 @@ Environment variables:
 
 | Variable | What it's for | Default |
 | --- | --- | --- |
-| `SEEKER_PASSWORD` | Password for the web app. Without one, Seeker makes one up and prints it in its log | |
+| `SEEKER_PASSWORD` | Optional: password for the web app; also requires tokens for MCP. Without one, authentication is off | Off |
 | `SLSKD_URL` | slskd's address, as Seeker reaches it | `http://slskd:5030` |
 | `SLSKD_API_KEY` | slskd API key that can make changes | |
 | `ACOUSTID_API_KEY` | Optional: fingerprint every download | |
@@ -228,15 +227,16 @@ under **Settings → Jellyfin**. Jellyfin rescans a minute after new music arriv
 
 ## MCP
 
-Everything in the app can also be done over MCP, so an AI assistant can run Seeker for you. Create a token in
-**Settings → MCP**, then add Seeker to your assistant. For Claude Code:
+Everything in the app can also be done over MCP, so an AI assistant can run Seeker for you. For Claude Code:
 
 ```bash
-claude mcp add --transport http seeker http://your-server:7335/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http seeker http://your-server:7335/mcp
 ```
 
-Settings also shows the JSON configuration for other clients. Then ask in plain language: "get me the new Fontaines
-D.C. album", "what's stuck in my wishlist?", "find FLAC copies of the albums I only have as MP3".
+If you set `SEEKER_PASSWORD`, create a token in **Settings → MCP** and add
+`--header "Authorization: Bearer <token>"`. Settings also shows the JSON configuration for other clients. Then ask in
+plain language: "get me the new Fontaines D.C. album", "what's stuck in my wishlist?", "find FLAC copies of the albums I
+only have as MP3".
 
 | Area | Tools |
 | --- | --- |

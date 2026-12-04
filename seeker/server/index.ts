@@ -3,7 +3,7 @@ import path from 'node:path'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
-import { announcePassword, removeCliToken, verifyToken } from './auth.ts'
+import { announceAuth, removeCliToken, requireToken } from './auth.ts'
 import { startBackups } from './backup.ts'
 import { config } from './config.ts'
 import { db } from './db.ts'
@@ -31,14 +31,7 @@ app.use('*', async (c, next) => {
 app.get('/healthz', (c) => c.text('ok'))
 app.route('/api', apiRoutes())
 
-app.all('/mcp', async (c) => {
-  if (!verifyToken(c.req.header('authorization'))) {
-    return c.json({ error: 'A Seeker token is required (Settings → MCP)' }, 401, {
-      'WWW-Authenticate': 'Bearer realm="seeker"',
-    })
-  }
-  return handleMcp(c.req.raw)
-})
+app.all('/mcp', requireToken, (c) => handleMcp(c.req.raw))
 
 const webRoot = path.relative(process.cwd(), config.webDir) || '.'
 const indexHtml = path.join(config.webDir, 'index.html')
@@ -61,7 +54,7 @@ if (fs.existsSync(indexHtml)) {
 }
 
 void checkFolders()
-announcePassword()
+announceAuth()
 removeCliToken()
 rebuildOwnedIndex()
 startShares()

@@ -5,7 +5,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { ApiToken } from '../shared/types.ts'
 import { config } from './config.ts'
-import { all, exec, get, getMeta, setMeta } from './db.ts'
+import { all, exec, get } from './db.ts'
 import { logger } from './log.ts'
 
 const log = logger('auth')
@@ -16,23 +16,18 @@ function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest()
 }
 
-function loginPassword(): string {
-  if (config.password) return config.password
-  let generated = getMeta('generated_password')
-  if (!generated) {
-    generated = randomBytes(12).toString('base64url')
-    setMeta('generated_password', generated)
-  }
-  return generated
+// Authentication is opt-in: without SEEKER_PASSWORD, the web app and MCP need no login or token.
+export function authEnabled(): boolean {
+  return config.password.length > 0
 }
 
-export function announcePassword() {
-  if (config.password) return
-  log.warn(`SEEKER_PASSWORD is not set. Log in with this generated password: ${loginPassword()}`)
+export function announceAuth() {
+  if (!authEnabled()) log.info('Authentication is off (SEEKER_PASSWORD is not set)')
 }
 
 export function checkPassword(input: string): boolean {
-  return timingSafeEqual(sha256(input), sha256(loginPassword()))
+  if (!config.password) return false
+  return timingSafeEqual(sha256(input), sha256(config.password))
 }
 
 const failures = new Map<string, { count: number; until: number }>()
@@ -99,8 +94,11 @@ export function hasSession(c: Context): boolean {
 }
 
 export const requireSession: MiddlewareHandler = async (c, next) => {
-  if (!hasSession(c)) return c.json({ error: 'Not logged in' }, 401)
-  await next()
+  if (!authEnabled() || hasSession(c)) {
+    await next()
+    return
+  }
+  return c.json({ error: 'Not logged in' }, 401)
 }
 
 export function createToken(name: string): { token: string; info: ApiToken } {
@@ -153,4 +151,14 @@ export function verifyToken(header: string | undefined): boolean {
   if (!row) return false
   exec('UPDATE tokens SET last_used_at = ? WHERE id = ?', [Date.now(), row.id])
   return true
+}
+
+export const requireToken: MiddlewareHandler = async (c, next) => {
+  if (!authEnabled() || verifyToken(c.req.header('authorization'))) {
+    await next()
+    return
+  }
+  return c.json({ error: 'A Seeker token is required (Settings → MCP)' }, 401, {
+    'WWW-Authenticate': 'Bearer realm="seeker"',
+  })
 }

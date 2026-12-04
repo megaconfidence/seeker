@@ -19,8 +19,8 @@ seeker/
   Dockerfile                The published image
   docker-entrypoint.sh      Starts as root, gives /data to PUID:PGID, then runs Seeker as that user (su-exec)
   server/                   Node 24 + Hono; entry point index.ts
-    routes.ts               Web API used by the web app (session cookie)
-    mcp.ts                  MCP server: every tool (bearer tokens)
+    routes.ts               Web API used by the web app (session cookie when SEEKER_PASSWORD is set)
+    mcp.ts                  MCP server: every tool (bearer tokens when SEEKER_PASSWORD is set)
     schemas.ts              zod schemas shared by routes.ts and mcp.ts
     catalog.ts              Deezer + MusicBrainz lookups, match preview, album targets
     jobs/engine.ts          Download state machine: search, pick folders, enqueue, monitor, stalls, wishlist
@@ -284,7 +284,8 @@ reporting the last commit that built an image.
   files next to tagged ones.
 - `test/folders.test.ts`: folder checks (never synchronous), host ids under rootless Docker, and a real startup with a
   read-only data folder (skipped as root, which can write anywhere). `test/util.test.ts`: `eachLimit` when work
-  throws synchronously.
+  throws synchronously. `test/auth.test.ts`: opt-in authentication for the web API and MCP (both in-process and real
+  server startups with and without `SEEKER_PASSWORD`).
 - Tests must stay offline: the engine suite fails on any request that isn't to a local fake.
 - `SEEKER_LOG_LEVEL=info` shows the server log during tests; `SEEKER_TEST_KEEP=1` keeps the temporary folders.
 
