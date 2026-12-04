@@ -216,7 +216,7 @@ export function PlayerBar() {
   )
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 animate-bar-in border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:left-56">
+    <div className="fixed inset-x-0 bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-30 animate-bar-in border-t border-line bg-panel/95 backdrop-blur md:bottom-0 md:left-56 md:pb-[env(safe-area-inset-bottom)]">
       <MiniProgress />
       <div className="mx-auto flex h-18 max-w-350 items-center gap-4 px-3 md:px-6">
         <button type="button" onClick={() => setSheet(true)} className="flex min-w-0 flex-1 items-center gap-3 text-left md:hidden">

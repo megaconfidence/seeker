@@ -106,6 +106,69 @@ function Sidebar({ onNavigate, onQuickSearch }: { onNavigate?: () => void; onQui
   )
 }
 
+function BottomTab({
+  to,
+  icon,
+  label,
+  active,
+  count,
+}: {
+  to: string
+  icon: ReactNode
+  label: string
+  active?: boolean
+  count?: number
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      className={({ isActive }) => {
+        const current = active ?? isActive
+        return clsx(
+          'flex h-full flex-col items-center justify-center gap-0.5 transition-colors',
+          current ? 'text-fg' : 'text-muted hover:text-fg',
+        )
+      }}
+    >
+      <span className="relative [&>svg]:size-5">
+        {icon}
+        {!!count && (
+          <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-9.5 leading-none font-semibold text-inverse tabular">
+            {count > 99 ? '99+' : count}
+          </span>
+        )}
+      </span>
+      <span className="text-10.5 font-medium">{label}</span>
+    </NavLink>
+  )
+}
+
+function BottomNav() {
+  const { active } = useCounts()
+  const { pathname } = useLocation()
+  const inSearch =
+    pathname === '/' ||
+    pathname.startsWith('/artist/') ||
+    pathname.startsWith('/album/') ||
+    pathname === '/soulseek' ||
+    pathname.startsWith('/soulseek/')
+
+  return (
+    <nav
+      aria-label="Primary"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+    >
+      <div className="grid h-14 grid-cols-4">
+        <BottomTab to="/" icon={<Search />} label="Search" active={inSearch} />
+        <BottomTab to="/library" icon={<Library />} label="Library" />
+        <BottomTab to="/downloads" icon={<ArrowDownToLine />} label="Downloads" count={active} />
+        <BottomTab to="/settings" icon={<Settings2 />} label="Settings" />
+      </div>
+    </nav>
+  )
+}
+
 // New pages start at the top; going back returns to where you were.
 function useScrollMemory(main: RefObject<HTMLElement | null>) {
   const location = useLocation()
@@ -205,14 +268,21 @@ export function Layout({ children }: { children: ReactNode }) {
             <Search className="size-5" />
           </button>
         </header>
-        {/* The player bar grows by the gesture bar's inset on phones, so the room kept for it does too. */}
-        <main ref={main} className={clsx('scrollbar-thin min-h-0 flex-1 overflow-y-auto', current && 'pb-[calc(5rem_+_env(safe-area-inset-bottom))]')}>
+        {/* Phones keep room for the bottom nav (and the player bar above it) plus the gesture bar's inset. */}
+        <main
+          ref={main}
+          className={clsx(
+            'scrollbar-thin min-h-0 flex-1 overflow-y-auto',
+            current ? 'pb-[calc(8.5rem_+_env(safe-area-inset-bottom))] md:pb-20' : 'pb-[calc(4rem_+_env(safe-area-inset-bottom))] md:pb-0',
+          )}
+        >
           {/* Keyed by page, so every navigation eases the new page in. */}
           <div key={location.pathname} className="mx-auto w-full max-w-295 animate-page-in px-4 py-6 md:px-8 md:py-8">
             {children}
           </div>
         </main>
         <PlayerBar />
+        <BottomNav />
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
