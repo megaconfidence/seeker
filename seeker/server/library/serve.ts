@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { parseFile } from 'music-metadata'
-import type { LibraryAlbum, LibraryAlbumDetail, LibraryArtist, LibraryTrack } from '../../shared/types.ts'
+import type { LibraryAlbum, LibraryAlbumDetail, LibraryAlbumsPage, LibraryArtist, LibraryTrack } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { all, exec, get } from '../db.ts'
 import { libraryAlbumRung } from './manage.ts'
@@ -96,9 +96,17 @@ function toTrack(row: TrackRow): LibraryTrack {
   }
 }
 
-export function listAlbums(options: { q?: string; artist?: string; sort?: string }): LibraryAlbum[] {
+export interface ListAlbumsOptions {
+  q?: string
+  artist?: string
+  sort?: string
+  limit?: number
+  offset?: number
+}
+
+function albumWhere(options: { q?: string; artist?: string }) {
   const where: string[] = []
-  const params: Record<string, string> = {}
+  const params: Record<string, string | number> = {}
   if (options.q) {
     where.push('(a.title LIKE :q OR a.artist LIKE :q)')
     params.q = `%${options.q}%`
@@ -107,20 +115,47 @@ export function listAlbums(options: { q?: string; artist?: string; sort?: string
     where.push('a.artist = :artist COLLATE NOCASE')
     params.artist = options.artist
   }
+  return { clause: where.length ? `WHERE ${where.join(' AND ')}` : '', params }
+}
+
+export function listAlbums(options: ListAlbumsOptions = {}): LibraryAlbum[] {
+  const { clause, params } = albumWhere(options)
+  // Tie-break by id so paginated reads never skip or duplicate albums sharing a sort key.
   const order =
     options.sort === 'artist'
-      ? 'a.artist COLLATE NOCASE, a.year, a.title COLLATE NOCASE'
+      ? 'a.artist COLLATE NOCASE, a.year, a.title COLLATE NOCASE, a.id'
       : options.sort === 'title'
-        ? 'a.title COLLATE NOCASE'
+        ? 'a.title COLLATE NOCASE, a.id'
         : options.sort === 'year'
-          ? 'a.year DESC, a.artist COLLATE NOCASE'
-          : 'a.added_at DESC'
+          ? 'a.year DESC, a.artist COLLATE NOCASE, a.id'
+          : 'a.added_at DESC, a.id'
+  let paging = ''
+  if (options.limit !== undefined && Number.isFinite(options.limit)) {
+    params.limit = Math.max(1, Math.min(1000, Math.floor(options.limit)))
+    params.offset = options.offset !== undefined && Number.isFinite(options.offset) ? Math.max(0, Math.floor(options.offset)) : 0
+    paging = ' LIMIT :limit OFFSET :offset'
+  } else if (options.offset !== undefined && Number.isFinite(options.offset) && Math.floor(options.offset) > 0) {
+    params.offset = Math.floor(options.offset)
+    paging = ' LIMIT -1 OFFSET :offset'
+  }
   const rows = all<AlbumRow & { embedded: number }>(
     `SELECT a.*, EXISTS(SELECT 1 FROM lib_tracks t WHERE t.album_id = a.id AND t.has_cover != 0) AS embedded
-     FROM lib_albums a ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${order} LIMIT 2000`,
+     FROM lib_albums a ${clause} ORDER BY ${order}${paging}`,
     params,
   )
   return rows.map((row) => toAlbum(row, row.embedded === 1))
+}
+
+export function listAlbumsPage(options: ListAlbumsOptions = {}): LibraryAlbumsPage {
+  const rawLimit = options.limit !== undefined && Number.isFinite(options.limit) ? options.limit : 60
+  const rawOffset = options.offset !== undefined && Number.isFinite(options.offset) ? options.offset : 0
+  const limit = Math.max(1, Math.min(500, Math.floor(rawLimit)))
+  const offset = Math.max(0, Math.floor(rawOffset))
+  const { clause, params } = albumWhere(options)
+  const total = get<{ n: number }>(`SELECT COUNT(*) AS n FROM lib_albums a ${clause}`, params)?.n ?? 0
+  const items = listAlbums({ ...options, limit, offset })
+  const nextOffset = items.length > 0 && offset + items.length < total ? offset + items.length : null
+  return { items, total, nextOffset }
 }
 
 export function getAlbum(id: string): LibraryAlbumDetail | null {

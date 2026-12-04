@@ -23,7 +23,7 @@ import { getJob, listJobs, toDetail } from './jobs/store.ts'
 import { identifyImportFolder, identifyLibraryAlbum, importFolder, listImportFolders, rematchLibraryAlbum } from './library/importer.ts'
 import { deleteLibraryAlbum, deleteLibraryTrack, upgradeLibraryAlbum } from './library/manage.ts'
 import { cancelLibraryScan, scanLibrary } from './library/scan.ts'
-import { getAlbum, listAlbums, listArtists, searchTracks } from './library/serve.ts'
+import { getAlbum, listAlbums, listAlbumsPage, listArtists, searchTracks } from './library/serve.ts'
 import { recentProblems } from './log.ts'
 import { testAcoustidKey } from './post/verify.ts'
 import { recordTypes, settingsSchema } from './schemas.ts'
@@ -610,10 +610,10 @@ function buildServer(): McpServer {
           const artists = listArtists()
           return ok({ total: artists.length, artists: artists.slice(offset, offset + limit).map((item) => ({ name: item.name, albums: item.albums, tracks: item.tracks })) })
         }
-        const albums = listAlbums({ sort, artist })
+        const page = listAlbumsPage({ sort, artist, limit, offset })
         return ok({
-          total: albums.length,
-          albums: albums.slice(offset, offset + limit).map((album) => ({
+          total: page.total,
+          albums: page.items.map((album) => ({
             id: album.id,
             title: album.title,
             artist: album.artist,
@@ -638,9 +638,14 @@ function buildServer(): McpServer {
     async ({ query }) =>
       guard(async () =>
         ok({
-          albums: listAlbums({ q: query })
-            .slice(0, 20)
-            .map((album) => ({ id: album.id, title: album.title, artist: album.artist, year: album.year, tracks: album.trackCount, format: album.format })),
+          albums: listAlbums({ q: query, limit: 20 }).map((album) => ({
+            id: album.id,
+            title: album.title,
+            artist: album.artist,
+            year: album.year,
+            tracks: album.trackCount,
+            format: album.format,
+          })),
           tracks: searchTracks(query, 20).map((track) => ({ id: track.id, title: track.title, artist: track.artist, album: track.album, library_album_id: track.albumId })),
         }),
       ),

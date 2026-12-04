@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { FolderInput, Library as LibraryIcon, Play, RefreshCw, Search, Square, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import type { LibraryAlbum, LibraryArtist, LibraryTrack, ScanProgress, ScanResult } from '../../../shared/types.ts'
+import type { LibraryAlbum, LibraryAlbumsPage, LibraryArtist, LibraryTrack, ScanProgress, ScanResult } from '../../../shared/types.ts'
 import { Cover } from '../components/cover.tsx'
 import { AlbumGridSkeleton, Skeleton } from '../components/skeleton.tsx'
 import { Button, Empty, PageHeader, Select, Tabs } from '../components/ui.tsx'
@@ -53,17 +53,43 @@ function AlbumTile({ album }: { album: LibraryAlbum }) {
   )
 }
 
+const PAGE_SIZE = 60
+
+function useDebounced<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(timer)
+  }, [value, delay])
+  return debounced
+}
+
 export function LibraryPage() {
   const [params, setParams] = useSearchParams()
   const artist = params.get('artist')
   const [tab, setTab] = useState<'albums' | 'artists'>(params.get('tab') === 'artists' ? 'artists' : 'albums')
   const [filter, setFilter] = useState('')
+  const debouncedFilter = useDebounced(filter.trim(), 150)
   const [sort, setSort] = useState<Sort>((params.get('sort') as Sort) || 'recent')
   const { data: status } = useStatus()
 
-  const albums = useQuery({
-    queryKey: ['library', 'albums', sort, artist ?? ''],
-    queryFn: () => api.get<LibraryAlbum[]>(`/library/albums?sort=${sort}${artist ? `&artist=${encodeURIComponent(artist)}` : ''}`),
+  const showingAlbums = tab === 'albums' || !!artist
+  const albums = useInfiniteQuery({
+    queryKey: ['library', 'albums', sort, artist ?? '', debouncedFilter],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const search = new URLSearchParams({
+        paged: '1',
+        sort,
+        limit: String(PAGE_SIZE),
+        offset: String(pageParam),
+      })
+      if (artist) search.set('artist', artist)
+      if (debouncedFilter) search.set('q', debouncedFilter)
+      return api.get<LibraryAlbumsPage>(`/library/albums?${search.toString()}`)
+    },
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+    enabled: showingAlbums,
   })
   const artists = useQuery({
     queryKey: ['library', 'artists'],
@@ -92,11 +118,29 @@ export function LibraryPage() {
     if (ok) rescan.mutate(true)
   }
 
-  const shownAlbums = useMemo(() => {
-    const q = filter.trim().toLowerCase()
-    if (!q) return albums.data ?? []
-    return (albums.data ?? []).filter((album) => `${album.title} ${album.artist}`.toLowerCase().includes(q))
-  }, [albums.data, filter])
+  const shownAlbums = useMemo(
+    () => albums.data?.pages.flatMap((page) => page.items) ?? [],
+    [albums.data],
+  )
+
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = albums
+
+  useEffect(() => {
+    const node = sentinelRef.current
+    if (!showingAlbums || !node || !hasNextPage || isFetchingNextPage) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextPage()
+        }
+      },
+      // Percentage rootMargin expands the trigger window smoothly without hardcoded px.
+      { rootMargin: '50%' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [showingAlbums, hasNextPage, isFetchingNextPage, fetchNextPage, shownAlbums.length])
 
   const shownArtists = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -108,7 +152,7 @@ export function LibraryPage() {
   const scanned = total?.progress ? scanProgress(total.progress) : null
   const current = total?.progress?.current ?? null
   // A scan's counts arrive just before the album list refreshes.
-  const listBehind = albums.isSuccess && albums.data.length === 0 && !artist && !!total?.tracks
+  const listBehind = albums.isSuccess && shownAlbums.length === 0 && !artist && !debouncedFilter && !!total?.tracks
 
   return (
     <div>
@@ -204,16 +248,16 @@ export function LibraryPage() {
         )}
       </div>
 
-      {tab === 'albums' || artist ? (
+      {showingAlbums ? (
         albums.isPending || listBehind ? (
           <AlbumGridSkeleton />
-        ) : shownAlbums.length === 0 && scanning && !filter ? (
+        ) : shownAlbums.length === 0 && scanning && !debouncedFilter ? (
           <Empty icon={<LibraryIcon className="size-6" />} title="Scanning your music folder">
             {scanned ? `${scanned.charAt(0).toUpperCase()}${scanned.slice(1)}. ` : ''}Albums show up here as Seeker reads them.
           </Empty>
         ) : shownAlbums.length === 0 ? (
-          <Empty icon={<LibraryIcon className="size-6" />} title={filter ? 'No matching albums' : 'Your library is empty'}>
-            {filter ? (
+          <Empty icon={<LibraryIcon className="size-6" />} title={debouncedFilter ? 'No matching albums' : 'Your library is empty'}>
+            {debouncedFilter ? (
               'Try a different filter.'
             ) : (
               <>
@@ -226,11 +270,27 @@ export function LibraryPage() {
             )}
           </Empty>
         ) : (
-          <div className="grid animate-content-in grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-            {shownAlbums.map((album) => (
-              <AlbumTile key={album.id} album={album} />
-            ))}
-          </div>
+          <>
+            <div className="grid animate-content-in grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {shownAlbums.map((album) => (
+                <AlbumTile key={album.id} album={album} />
+              ))}
+            </div>
+            {(hasNextPage || isFetchingNextPage) && (
+              <div ref={sentinelRef} className="mt-8 flex flex-col items-center gap-4">
+                {isFetchingNextPage && (
+                  <div className="w-full">
+                    <AlbumGridSkeleton count={6} />
+                  </div>
+                )}
+                {hasNextPage && (
+                  <Button size="sm" variant="ghost" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+                    Load more
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
         )
       ) : artists.isPending ? (
         <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">

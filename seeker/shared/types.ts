@@ -275,6 +275,12 @@ export interface LibraryAlbum {
   mbAlbumId: string | null
 }
 
+export interface LibraryAlbumsPage {
+  items: LibraryAlbum[]
+  total: number
+  nextOffset: number | null
+}
+
 export interface LibraryAlbumDetail {
   album: LibraryAlbum
   tracks: LibraryTrack[]

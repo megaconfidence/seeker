@@ -28,14 +28,14 @@ const EXAMPLES = ['Radiohead - In Rainbows', 'Daft Punk - Discovery', 'Nine Inch
 
 function RecentlyAdded() {
   const { data } = useQuery({
-    queryKey: ['library', 'albums', 'recent'],
-    queryFn: () => api.get<LibraryAlbum[]>('/library/albums?sort=recent'),
+    queryKey: ['library', 'albums', 'recent', 6],
+    queryFn: () => api.get<LibraryAlbum[]>('/library/albums?sort=recent&limit=6'),
   })
   if (!data?.length) return null
   return (
     <Section title="Recently added" actions={<Link to="/library" className="text-12.5 text-muted hover:text-fg">Library</Link>}>
       <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-        {data.slice(0, 6).map((album) => (
+        {data.map((album) => (
           <Link key={album.id} to={`/library/album/${album.id}`} className="group min-w-0">
             <Cover src={album.hasCover ? coverUrl(album.id) : null} className="w-full transition group-hover:brightness-[0.85]" />
             <div className="mt-2 truncate text-13 font-medium">{album.title}</div>

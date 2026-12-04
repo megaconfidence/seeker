@@ -53,7 +53,7 @@ import { getJob, listJobs, toDetail } from './jobs/store.ts'
 import { identifyImportFolder, identifyLibraryAlbum, importFolder, listImportFolders, rematchLibraryAlbum } from './library/importer.ts'
 import { deleteLibraryAlbum, deleteLibraryTrack, upgradeLibraryAlbum } from './library/manage.ts'
 import { cancelLibraryScan, scanLibrary } from './library/scan.ts'
-import { albumCover, getAlbum, listAlbums, listArtists, searchTracks, streamTrack } from './library/serve.ts'
+import { albumCover, getAlbum, listAlbums, listAlbumsPage, listArtists, searchTracks, streamTrack } from './library/serve.ts'
 import { deezer } from './metadata/deezer.ts'
 import { getSettings, updateSettings } from './settings.ts'
 import { getManualSearch, startManualSearch } from './soulseek/manual.ts'
@@ -300,9 +300,22 @@ export function apiRoutes() {
     return c.json(search)
   })
 
-  api.get('/library/albums', (c) =>
-    c.json(listAlbums({ q: c.req.query('q'), artist: c.req.query('artist'), sort: c.req.query('sort') })),
-  )
+  api.get('/library/albums', (c) => {
+    const intParam = (name: string, min: number) => {
+      const raw = c.req.query(name)
+      if (!raw || !/^\d+$/.test(raw)) return undefined
+      const value = Number(raw)
+      return Number.isSafeInteger(value) && value >= min ? value : undefined
+    }
+    const options = {
+      q: c.req.query('q'),
+      artist: c.req.query('artist'),
+      sort: c.req.query('sort'),
+      limit: intParam('limit', 1),
+      offset: intParam('offset', 0),
+    }
+    return c.json(c.req.query('paged') === '1' ? listAlbumsPage(options) : listAlbums(options))
+  })
   api.get('/library/albums/:id', (c) => {
     const album = getAlbum(c.req.param('id'))
     if (!album) throw new HttpError(404, 'Album not found')
