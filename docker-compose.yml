@@ -25,9 +25,13 @@ services:
       # as yourself; make sure that identity can also access slskd's downloads and your music.
       PUID: 1000
       PGID: 1000
-      # Optional: set a password to require signing in to the web app and tokens for MCP.
-      # Without one, Seeker runs without authentication.
+      # Optional: enable authentication via password, OIDC (e.g. Authentik), or a trusted proxy header.
+      # Without any of these, Seeker runs without authentication.
       # SEEKER_PASSWORD: choose-a-password
+      # SEEKER_OIDC_ISSUER: https://auth.example.com/application/o/seeker/
+      # SEEKER_OIDC_CLIENT_ID: your-client-id
+      # SEEKER_OIDC_CLIENT_SECRET: your-client-secret
+      # SEEKER_OIDC_NAME: Authentik
       # slskd's address. Inside a container, localhost is the container itself. If slskd runs in
       # this file or on a shared Docker network, use http://slskd:5030.
       SLSKD_URL: http://192.168.1.10:5030

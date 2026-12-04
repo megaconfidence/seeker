@@ -146,7 +146,17 @@ Environment variables:
 
 | Variable | What it's for | Default |
 | --- | --- | --- |
-| `SEEKER_PASSWORD` | Optional: password for the web app; also requires tokens for MCP. Without one, authentication is off | Off |
+| `SEEKER_PASSWORD` | Optional: password for the web app; also requires tokens for MCP | Off |
+| `SEEKER_OIDC_ISSUER` | Optional: OpenID Connect issuer URL (Authentik, Authelia, Pocket ID, Keycloak…) | |
+| `SEEKER_OIDC_CLIENT_ID` | OIDC client ID (required with `SEEKER_OIDC_ISSUER`) | |
+| `SEEKER_OIDC_CLIENT_SECRET` | Optional: OIDC client secret (omit for PKCE public clients) | |
+| `SEEKER_OIDC_NAME` | Label on the sign-in button, e.g. `Authentik` | `SSO` |
+| `SEEKER_OIDC_SCOPES` | OIDC scopes requested at sign-in | `openid profile email` |
+| `SEEKER_OIDC_ALLOWED_USERS` | Optional: comma-separated emails, usernames or subjects allowed to sign in | Any |
+| `SEEKER_OIDC_ALLOWED_GROUPS` | Optional: comma-separated groups allowed to sign in (from the `groups` claim) | Any |
+| `SEEKER_PUBLIC_URL` | Optional: external URL for OIDC callbacks (e.g. `https://seeker.example.com`) | From request headers |
+| `SEEKER_AUTH_HEADER` | Optional: trusted forward-auth username header (e.g. `X-authentik-username`) | |
+| `SEEKER_AUTH_LOGOUT_URL` | Optional: URL to open on Sign out (e.g. `/outpost.goauthentik.io/sign_out`) | |
 | `SLSKD_URL` | slskd's address, as Seeker reaches it | `http://slskd:5030` |
 | `SLSKD_API_KEY` | slskd API key that can make changes | |
 | `ACOUSTID_API_KEY` | Optional: fingerprint every download | |
@@ -166,6 +176,14 @@ Folders, which Seeker must be able to write to:
 
 The web app and the MCP server listen on port 7335. The container starts as root only to give `/data` to `PUID:PGID`,
 then runs Seeker as that user. **Settings → Library** shows any folder Seeker can't write to.
+
+**Authentication (optional).** Without `SEEKER_PASSWORD`, `SEEKER_OIDC_ISSUER`, or `SEEKER_AUTH_HEADER`, Seeker runs
+without authentication. To use an identity provider such as Authentik, point `SEEKER_OIDC_ISSUER` at the provider's
+issuer URL, set `SEEKER_OIDC_CLIENT_ID` (and `SEEKER_OIDC_CLIENT_SECRET` for confidential clients), and register
+`https://<your-host>/api/auth/oidc/callback` as the redirect URI. You can also combine OIDC with `SEEKER_PASSWORD` as a
+local fallback, or use `SEEKER_AUTH_HEADER` behind a reverse proxy that strips and sets that header (only use
+`SEEKER_AUTH_HEADER` when Seeker isn't reachable directly). Whenever any auth method is enabled, MCP clients need a
+token from **Settings → MCP**.
 
 Everything else is in **Settings** in the app:
 
@@ -233,7 +251,7 @@ Everything in the app can also be done over MCP, so an AI assistant can run Seek
 claude mcp add --transport http seeker http://your-server:7335/mcp
 ```
 
-If you set `SEEKER_PASSWORD`, create a token in **Settings → MCP** and add
+If authentication is enabled, create a token in **Settings → MCP** and add
 `--header "Authorization: Bearer <token>"`. Settings also shows the JSON configuration for other clients. Then ask in
 plain language: "get me the new Fontaines D.C. album", "what's stuck in my wishlist?", "find FLAC copies of the albums I
 only have as MP3".
@@ -242,7 +260,7 @@ only have as MP3".
 | --- | --- |
 | Finding music | `search_music`, `find_match`, `search_musicbrainz`, `get_artist`, `get_album` |
 | Downloading | `download`, `download_album`, `download_track`, `search_soulseek`, `download_files` |
-| Downloads and wishlist | `list_downloads`, `get_download`, `wait_for_download`, `cancel_download`, `retry_download`, `retry_wishlist`, `remove_download`, `clear_finished_downloads` |
+| Downloads and wishlist | `list_downloads`, `get_download`, `wait_for_download`, `switch_download_source`, `cancel_download`, `retry_download`, `retry_wishlist`, `remove_download`, `clear_finished_downloads` |
 | Library | `list_library`, `search_library`, `get_library_album`, `upgrade_library_album`, `get_match_candidates`, `match_library_album`, `delete_library_album`, `delete_library_track`, `rescan_library`, `cancel_library_scan` |
 | Importing | `list_import_folders`, `get_match_candidates`, `import_folder` |
 | Watchlist | `list_watchlist`, `watch_artist`, `unwatch_artist`, `check_new_releases` |
@@ -351,9 +369,9 @@ seeker/Dockerfile      The image
 
 **Releases.** `.github/workflows/docker.yml` checks the types and runs the tests on every push and pull request, then
 builds the image for x86 and ARM. Pushes to `main` publish it as `latest` and `sha-<commit>`, and a version tag such as
-`v0.2.0` publishes `0.2.0` and `0.2`. Pull requests are built but never published, and changes that only touch
-documentation (Markdown files and `docs/`) or the example compose file skip the workflow. A fork publishes to
-`ghcr.io/<its-owner>/seeker`.
+`v0.2.0` publishes `0.2.0` and `0.2` and creates a GitHub Release with notes generated from the commits since the
+previous tag. Pull requests are built but never published, and changes that only touch documentation (Markdown files and
+`docs/`) or the example compose file skip the workflow. A fork publishes to `ghcr.io/<its-owner>/seeker`.
 
 ## Licence
 

@@ -19,8 +19,8 @@ seeker/
   Dockerfile                The published image
   docker-entrypoint.sh      Starts as root, gives /data to PUID:PGID, then runs Seeker as that user (su-exec)
   server/                   Node 24 + Hono; entry point index.ts
-    routes.ts               Web API used by the web app (session cookie when SEEKER_PASSWORD is set)
-    mcp.ts                  MCP server: every tool (bearer tokens when SEEKER_PASSWORD is set)
+    routes.ts               Web API used by the web app (session cookie or proxy header when auth is enabled)
+    mcp.ts                  MCP server: every tool (bearer tokens when auth is enabled)
     schemas.ts              zod schemas shared by routes.ts and mcp.ts
     catalog.ts              Deezer + MusicBrainz lookups, match preview, album targets
     jobs/engine.ts          Download state machine: search, pick folders, enqueue, monitor, stalls, wishlist
@@ -35,7 +35,7 @@ seeker/
     settings.ts, config.ts  Saved settings with defaults; environment variables
     folders.ts              Folder checks (fatal for /data), user ids as the host sees them, permission messages
     shares.ts               When to ask slskd to rescan its shares (quiet period, downloads, 409s, slskd's own scans)
-    status.ts, watchlist.ts, jellyfin.ts, backup.ts, auth.ts, log.ts
+    status.ts, watchlist.ts, jellyfin.ts, backup.ts, auth.ts, oidc.ts, log.ts
   web/src/                  React 19 + Vite + Tailwind CSS v4 + TanStack Query + React Router
     pages/                  One file per page
     components/             UI building blocks (ui.tsx has Button, Field, Tabs…), player bar, dialogs
@@ -284,8 +284,9 @@ reporting the last commit that built an image.
   files next to tagged ones.
 - `test/folders.test.ts`: folder checks (never synchronous), host ids under rootless Docker, and a real startup with a
   read-only data folder (skipped as root, which can write anywhere). `test/util.test.ts`: `eachLimit` when work
-  throws synchronously. `test/auth.test.ts`: opt-in authentication for the web API and MCP (both in-process and real
-  server startups with and without `SEEKER_PASSWORD`).
+  throws synchronously. `test/auth.test.ts`: opt-in authentication for the web API and MCP (password, OIDC with PKCE
+  and RS256/ES256 JWKS verification, proxy headers, and real server startups). `test/library-scale.test.ts`: album
+  pagination and search past 2,000 albums. `test/release-notes.test.ts`: automated release note generation.
 - Tests must stay offline: the engine suite fails on any request that isn't to a local fake.
 - `SEEKER_LOG_LEVEL=info` shows the server log during tests; `SEEKER_TEST_KEEP=1` keeps the temporary folders.
 
