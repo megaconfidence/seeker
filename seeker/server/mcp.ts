@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
 import type { ImportCandidate, Job, LibraryTrack, Settings } from '../shared/types.ts'
-import { authEnabled, createToken, listTokens, revokeToken } from './auth.ts'
+import { authEnabled, authMethods, createToken, listTokens, revokeToken } from './auth.ts'
 import { albumPage, albumYears, artistPage, mbAlbumPage, NotFoundError, previewQuery, searchCatalog, searchMusicBrainz } from './catalog.ts'
 import { config } from './config.ts'
 import { folderProblems } from './folders.ts'
@@ -908,6 +908,7 @@ function buildServer(): McpServer {
         ok({
           ...appStatus(),
           authEnabled: authEnabled(),
+          authMethods: authMethods(),
           searchBudget: searchBudget(),
           folders: { music: config.musicDir, downloads: config.downloadsDir, import: config.importDir },
           folderProblems: await folderProblems(),

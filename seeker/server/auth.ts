@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Context, MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import type { ApiToken } from '../shared/types.ts'
+import type { ApiToken, AuthMethods, AuthState } from '../shared/types.ts'
 import { config } from './config.ts'
 import { all, exec, get } from './db.ts'
 import { logger } from './log.ts'
@@ -16,13 +16,45 @@ function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest()
 }
 
-// Authentication is opt-in: without SEEKER_PASSWORD, the web app and MCP need no login or token.
-export function authEnabled(): boolean {
+export function passwordEnabled(): boolean {
   return config.password.length > 0
 }
 
+export function oidcEnabled(): boolean {
+  return config.oidc.issuer.length > 0 && config.oidc.clientId.length > 0
+}
+
+export function proxyAuthEnabled(): boolean {
+  return config.proxyAuth.header.length > 0
+}
+
+// Authentication is opt-in: without SEEKER_PASSWORD, OIDC, or a proxy auth header, the web app
+// and MCP need no login or token.
+export function authEnabled(): boolean {
+  return passwordEnabled() || oidcEnabled() || proxyAuthEnabled()
+}
+
+export function authMethods(): AuthMethods {
+  return {
+    password: passwordEnabled(),
+    oidc: oidcEnabled() ? { name: config.oidc.name } : null,
+    proxy: proxyAuthEnabled(),
+  }
+}
+
 export function announceAuth() {
-  if (!authEnabled()) log.info('Authentication is off (SEEKER_PASSWORD is not set)')
+  if (Boolean(config.oidc.issuer) !== Boolean(config.oidc.clientId)) {
+    log.warn('OIDC is half-configured: set both SEEKER_OIDC_ISSUER and SEEKER_OIDC_CLIENT_ID to enable it')
+  }
+  if (!authEnabled()) {
+    log.info('Authentication is off (SEEKER_PASSWORD is not set)')
+    return
+  }
+  const active: string[] = []
+  if (oidcEnabled()) active.push(`OIDC (${config.oidc.name})`)
+  if (proxyAuthEnabled()) active.push(`proxy header (${config.proxyAuth.header})`)
+  if (passwordEnabled()) active.push('password')
+  log.info(`Authentication enabled: ${active.join(', ')}`)
 }
 
 export function checkPassword(input: string): boolean {
@@ -49,14 +81,15 @@ export function clearLoginFailures(ip: string) {
   failures.delete(ip)
 }
 
-export function createSession(c: Context) {
+export function createSession(c: Context, user: string | null = null) {
   const id = randomBytes(32).toString('base64url')
   const now = Date.now()
-  exec('INSERT INTO sessions (id, created_at, last_seen_at, user_agent) VALUES (?, ?, ?, ?)', [
+  exec('INSERT INTO sessions (id, created_at, last_seen_at, user_agent, user) VALUES (?, ?, ?, ?, ?)', [
     id,
     now,
     now,
     c.req.header('user-agent')?.slice(0, 200),
+    user,
   ])
   const secure = c.req.header('x-forwarded-proto') === 'https' || new URL(c.req.url).protocol === 'https:'
   setCookie(c, COOKIE, id, {
@@ -76,25 +109,52 @@ export function destroySession(c: Context) {
 
 const touched = new Map<string, number>()
 
-export function hasSession(c: Context): boolean {
+export function proxyUser(c: Context): string | null {
+  if (!proxyAuthEnabled()) return null
+  const value = c.req.header(config.proxyAuth.header)?.trim()
+  return value ? value.slice(0, 120) : null
+}
+
+function readSession(c: Context): { ok: boolean; user: string | null } {
   const id = getCookie(c, COOKIE)
-  if (!id) return false
-  const session = get<{ last_seen_at: number }>('SELECT last_seen_at FROM sessions WHERE id = ?', [id])
-  if (!session) return false
+  if (!id) return { ok: false, user: null }
+  const session = get<{ last_seen_at: number; user: string | null }>('SELECT last_seen_at, user FROM sessions WHERE id = ?', [id])
+  if (!session) return { ok: false, user: null }
   const now = Date.now()
   if (now - session.last_seen_at > SESSION_DAYS * 24 * 3600 * 1000) {
     exec('DELETE FROM sessions WHERE id = ?', [id])
-    return false
+    return { ok: false, user: null }
   }
   if (now - (touched.get(id) ?? 0) > 60_000) {
     touched.set(id, now)
     exec('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [now, id])
   }
-  return true
+  return { ok: true, user: session.user }
+}
+
+export function hasSession(c: Context): boolean {
+  return readSession(c).ok
+}
+
+export function authState(c: Context): AuthState {
+  const methods = authMethods()
+  const logoutUrl = config.proxyAuth.logoutUrl || null
+  if (!authEnabled()) {
+    return { loggedIn: true, authEnabled: false, user: null, via: 'none', methods, logoutUrl }
+  }
+  const forwarded = proxyUser(c)
+  if (forwarded) {
+    return { loggedIn: true, authEnabled: true, user: forwarded, via: 'proxy', methods, logoutUrl }
+  }
+  const session = readSession(c)
+  if (session.ok) {
+    return { loggedIn: true, authEnabled: true, user: session.user, via: 'session', methods, logoutUrl }
+  }
+  return { loggedIn: false, authEnabled: true, user: null, via: null, methods, logoutUrl }
 }
 
 export const requireSession: MiddlewareHandler = async (c, next) => {
-  if (!authEnabled() || hasSession(c)) {
+  if (authState(c).loggedIn) {
     await next()
     return
   }
@@ -154,7 +214,7 @@ export function verifyToken(header: string | undefined): boolean {
 }
 
 export const requireToken: MiddlewareHandler = async (c, next) => {
-  if (!authEnabled() || verifyToken(c.req.header('authorization'))) {
+  if (!authEnabled() || verifyToken(c.req.header('authorization')) || proxyUser(c)) {
     await next()
     return
   }

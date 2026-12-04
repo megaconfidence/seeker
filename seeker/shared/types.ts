@@ -463,6 +463,21 @@ export interface ApiToken {
   lastUsedAt: number | null
 }
 
+export interface AuthMethods {
+  password: boolean
+  oidc: { name: string } | null
+  proxy: boolean
+}
+
+export interface AuthState {
+  loggedIn: boolean
+  authEnabled: boolean
+  user: string | null
+  via: 'none' | 'session' | 'proxy' | null
+  methods: AuthMethods
+  logoutUrl: string | null
+}
+
 export type ServerEvent =
   | { type: 'job'; job: Job }
   | { type: 'job-removed'; id: string }

@@ -177,6 +177,10 @@ const migrations = [
   `
   UPDATE lib_tracks SET has_cover = -1 WHERE has_cover = 0;
   `,
+  // Remember who signed in (from OIDC, e.g. Authentik, or null for password login).
+  `
+  ALTER TABLE sessions ADD COLUMN user TEXT;
+  `,
 ]
 
 const { user_version: current } = db.prepare('PRAGMA user_version').get() as { user_version: number }

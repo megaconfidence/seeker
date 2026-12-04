@@ -5,18 +5,23 @@ import { z } from 'zod'
 import type { ServerEvent, Settings } from '../shared/types.ts'
 import {
   authEnabled,
+  authMethods,
+  authState,
   checkPassword,
   clearLoginFailures,
   createSession,
   createToken,
   destroySession,
-  hasSession,
   listTokens,
   loginBlockedFor,
+  oidcEnabled,
+  passwordEnabled,
   recordLoginFailure,
   requireSession,
   revokeToken,
 } from './auth.ts'
+import { finishOidcLogin, startOidcLogin } from './oidc.ts'
+import { errorMessage } from './util.ts'
 import {
   albumPage,
   albumYears,
@@ -115,6 +120,7 @@ export function apiRoutes() {
 
   api.post('/auth/login', async (c) => {
     if (!authEnabled()) return c.json({ ok: true })
+    if (!passwordEnabled()) return c.json({ error: 'Password sign-in isn’t enabled' }, 400)
     const ip = clientIp(c)
     const wait = loginBlockedFor(ip)
     if (wait) return c.json({ error: `Too many attempts. Try again in ${wait} s.` }, 429)
@@ -128,12 +134,32 @@ export function apiRoutes() {
     return c.json({ ok: true })
   })
 
+  api.get('/auth/oidc/login', async (c) => {
+    if (!oidcEnabled()) return c.json({ error: 'OIDC sign-in isn’t configured' }, 404)
+    try {
+      return c.redirect(await startOidcLogin(c))
+    } catch (error) {
+      return c.redirect(`/?auth_error=${encodeURIComponent(errorMessage(error))}`)
+    }
+  })
+
+  api.get('/auth/oidc/callback', async (c) => {
+    if (!oidcEnabled()) return c.json({ error: 'OIDC sign-in isn’t configured' }, 404)
+    try {
+      const { user } = await finishOidcLogin(c)
+      createSession(c, user)
+      return c.redirect('/')
+    } catch (error) {
+      return c.redirect(`/?auth_error=${encodeURIComponent(errorMessage(error))}`)
+    }
+  })
+
   api.post('/auth/logout', (c) => {
     destroySession(c)
     return c.json({ ok: true })
   })
 
-  api.get('/auth/me', (c) => c.json({ loggedIn: !authEnabled() || hasSession(c), authEnabled: authEnabled() }))
+  api.get('/auth/me', (c) => c.json(authState(c)))
 
   api.use('*', requireSession)
 
@@ -150,6 +176,7 @@ export function apiRoutes() {
       version: config.version,
       commit: config.commit || null,
       authEnabled: authEnabled(),
+      authMethods: authMethods(),
       musicDir: config.musicDir,
       downloadsDir: config.downloadsDir,
       importDir: config.importDir,

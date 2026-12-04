@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { ArrowDown, ArrowUp, Copy, ExternalLink, KeyRound, LogOut, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import type { ApiToken, AppStatus, QualityFormat, RecordType, Settings } from '../../../shared/types.ts'
+import type { ApiToken, AppStatus, AuthMethods, AuthState, QualityFormat, RecordType, Settings } from '../../../shared/types.ts'
 import { Skeleton } from '../components/skeleton.tsx'
 import { Badge, Button, Field, IconButton, Input, PageHeader, Select, Toggle } from '../components/ui.tsx'
 import { api } from '../lib/api.ts'
@@ -100,6 +100,7 @@ function SectionNav() {
 interface Info {
   commit: string | null
   authEnabled: boolean
+  authMethods: AuthMethods
   musicDir: string
   downloadsDir: string
   importDir: string
@@ -298,7 +299,7 @@ function TokensCard({ authEnabled }: { authEnabled: boolean }) {
       description={
         authEnabled
           ? 'Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. Each app gets its own token.'
-          : 'Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. No token is needed while SEEKER_PASSWORD isn’t set.'
+          : 'Let AI assistants control Seeker: find and download music, manage downloads, your library, imports, the watchlist and these settings. No token is needed while authentication is off.'
       }
     >
       {(authEnabled || (tokens.data && tokens.data.length > 0)) && (
@@ -311,7 +312,7 @@ function TokensCard({ authEnabled }: { authEnabled: boolean }) {
               </Button>
             </div>
           ) : (
-            <p className="text-12.5 text-muted">Existing tokens (only checked when SEEKER_PASSWORD is set):</p>
+            <p className="text-12.5 text-muted">Existing tokens (only checked when authentication is enabled):</p>
           )}
           {created && (
             <div className="mt-3 rounded-md border border-warn/40 bg-warn/8 p-3">
@@ -383,9 +384,21 @@ export function SettingsPage() {
     onSuccess: setAcoustidResult,
     onError: (error) => setAcoustidResult({ ok: false, message: error.message }),
   })
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: () => api.get<AuthState>('/auth/me'),
+    staleTime: Infinity,
+  })
   const logout = useMutation({
     mutationFn: () => api.post('/auth/logout'),
-    onSuccess: () => client.setQueryData(['me'], { loggedIn: false, authEnabled: true }),
+    onSuccess: () => {
+      const logoutUrl = me.data?.logoutUrl
+      if (logoutUrl) {
+        window.location.assign(logoutUrl)
+        return
+      }
+      client.setQueryData<AuthState>(['me'], (previous) => (previous ? { ...previous, loggedIn: false, user: null, via: null } : previous))
+    },
   })
   const reconnect = useMutation({
     mutationFn: () => api.post('/slskd/connect'),
@@ -417,7 +430,10 @@ export function SettingsPage() {
   const slskdWeb = info.data?.slskdUrl.replace('://slskd:', `://${window.location.hostname}:`)
   const budget = info.data?.searchBudget
   const sharing = slskd?.sharedFiles
-  const authEnabled = info.data?.authEnabled ?? client.getQueryData<{ authEnabled?: boolean }>(['me'])?.authEnabled ?? false
+  const authEnabled = info.data?.authEnabled ?? me.data?.authEnabled ?? false
+  const methods = info.data?.authMethods ?? me.data?.methods
+  const signedInUser = me.data?.user ?? null
+  const canSignOut = me.data?.via === 'session' || (me.data?.via === 'proxy' && !!me.data?.logoutUrl)
   const versionLabel = info.data ? `Seeker ${info.data.version}${info.data.commit ? ` · build ${info.data.commit}` : ''}` : undefined
 
   return (
@@ -627,22 +643,35 @@ export function SettingsPage() {
 
         <Card id="account" title="Account">
           <Field
-            label="Password"
+            label="Authentication"
             hint={
               authEnabled
-                ? 'Set with the SEEKER_PASSWORD environment variable. Restart Seeker after changing it.'
-                : 'Off. Set SEEKER_PASSWORD and restart Seeker to require a password for the web app and tokens for MCP.'
+                ? signedInUser
+                  ? `Signed in as ${signedInUser}. Configured with environment variables; restart Seeker after changing them.`
+                  : 'Configured with environment variables. Restart Seeker after changing them.'
+                : 'Off. Set SEEKER_PASSWORD, SEEKER_OIDC_ISSUER, or SEEKER_AUTH_HEADER and restart Seeker to require sign-in and MCP tokens.'
             }
           >
-            {info.data && <Badge tone={authEnabled ? 'ok' : 'default'}>{authEnabled ? 'Set' : 'Off'}</Badge>}
+            {info.data && (
+              <div className="flex flex-wrap gap-1.5">
+                {!authEnabled && <Badge>Off</Badge>}
+                {methods?.oidc && <Badge tone="ok">{methods.oidc.name}</Badge>}
+                {methods?.proxy && <Badge tone="ok">Proxy header</Badge>}
+                {methods?.password && <Badge tone="ok">Password</Badge>}
+              </div>
+            )}
           </Field>
-          {authEnabled ? (
+          {canSignOut ? (
             <Field label="Sign out" hint={versionLabel}>
               <Button
                 size="sm"
                 variant="ghost"
                 icon={<LogOut className="size-3.5" />}
                 onClick={() => {
+                  if (me.data?.via === 'proxy' && me.data.logoutUrl) {
+                    window.location.assign(me.data.logoutUrl)
+                    return
+                  }
                   logout.mutate()
                   toast('Signed out')
                 }}

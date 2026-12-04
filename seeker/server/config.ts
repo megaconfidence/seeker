@@ -10,6 +10,13 @@ function num(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
 
+function list(name: string): string[] {
+  return env(name)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
 // SEEKER_SCAN_CONCURRENCY: how many files a library scan reads at once, 1 to 64 (more is capped).
 // Null when it isn't set or isn't a number: scans then go by the music folder's filesystem.
 export function parseScanConcurrency(value: string): number | null {
@@ -35,6 +42,21 @@ export const config = {
   importDir: path.resolve(env('SEEKER_IMPORT_DIR', '/import')),
   fileMode: fileMode(),
   password: env('SEEKER_PASSWORD'),
+  // Optional external URL for OIDC callbacks (derived from request headers when unset).
+  publicUrl: env('SEEKER_PUBLIC_URL').replace(/\/+$/, ''),
+  oidc: {
+    issuer: env('SEEKER_OIDC_ISSUER').replace(/\/+$/, ''),
+    clientId: env('SEEKER_OIDC_CLIENT_ID'),
+    clientSecret: env('SEEKER_OIDC_CLIENT_SECRET'),
+    name: env('SEEKER_OIDC_NAME', 'SSO'),
+    scopes: env('SEEKER_OIDC_SCOPES', 'openid profile email'),
+    allowedUsers: list('SEEKER_OIDC_ALLOWED_USERS'),
+    allowedGroups: list('SEEKER_OIDC_ALLOWED_GROUPS'),
+  },
+  proxyAuth: {
+    header: env('SEEKER_AUTH_HEADER').toLowerCase(),
+    logoutUrl: env('SEEKER_AUTH_LOGOUT_URL'),
+  },
   acoustidKey: env('ACOUSTID_API_KEY'),
   slskdUrl: env('SLSKD_URL', 'http://slskd:5030').replace(/\/+$/, ''),
   slskdApiKey: env('SLSKD_API_KEY'),

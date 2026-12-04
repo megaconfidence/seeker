@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { Link, Route, Routes } from 'react-router'
+import type { AuthState } from '../../shared/types.ts'
 import { Layout } from './components/layout.tsx'
 import { Empty } from './components/ui.tsx'
 import { api } from './lib/api.ts'
@@ -24,13 +25,16 @@ export function App() {
   const client = useQueryClient()
   const me = useQuery({
     queryKey: ['me'],
-    queryFn: () => api.get<{ loggedIn: boolean; authEnabled: boolean }>('/auth/me'),
+    queryFn: () => api.get<AuthState>('/auth/me'),
     staleTime: Infinity,
   })
   const loggedIn = me.data?.loggedIn === true
 
   useEffect(() => {
-    const onUnauthorized = () => client.setQueryData(['me'], { loggedIn: false, authEnabled: true })
+    const onUnauthorized = () => {
+      client.setQueryData<AuthState>(['me'], (previous) => (previous ? { ...previous, loggedIn: false } : previous))
+      void client.invalidateQueries({ queryKey: ['me'] })
+    }
     window.addEventListener('seeker:unauthorized', onUnauthorized)
     return () => window.removeEventListener('seeker:unauthorized', onUnauthorized)
   }, [client])
@@ -41,9 +45,13 @@ export function App() {
   if (!loggedIn) {
     return (
       <LoginPage
+        auth={me.data}
         onLoggedIn={() => {
           client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
-          client.setQueryData(['me'], { loggedIn: true, authEnabled: true })
+          client.setQueryData<AuthState>(['me'], (previous) =>
+            previous ? { ...previous, loggedIn: true, via: 'session' } : previous,
+          )
+          void client.invalidateQueries({ queryKey: ['me'] })
         }}
       />
     )
